@@ -65,7 +65,7 @@ class FiredrakePlotter(BaseMeshPlotter, BaseSolutionPlotter):
             unmarked_face_marker = 0
 
         vertices = mesh.coordinates.dat.data_ro
-        cells = mesh.coordinates.cell_node_map().values
+        cells = mesh.coordinates.function_space().cell_node_list
 
         unique_cell_markers = tuple(mesh.topology_dm.getLabelIdIS(
             firedrake.cython.dmcommon.CELL_SETS_LABEL).indices.tolist())
@@ -148,7 +148,7 @@ class FiredrakePlotter(BaseMeshPlotter, BaseSolutionPlotter):
         mesh = scalar_field.function_space().mesh()
         scalar_function_space = firedrake.FunctionSpace(mesh, "CG", 1)
         vertices = mesh.coordinates.dat.data_ro
-        cells = mesh.coordinates.cell_node_map().values
+        cells = mesh.coordinates.function_space().cell_node_list
         scalar_field_values = firedrake.Function(scalar_function_space).interpolate(scalar_field).dat.data_ro
 
         return BaseSolutionPlotter.add_scalar_field_to(
@@ -191,7 +191,7 @@ class FiredrakePlotter(BaseMeshPlotter, BaseSolutionPlotter):
         mesh = vector_field.function_space().mesh()
         vector_function_space = firedrake.VectorFunctionSpace(mesh, "CG", 1)
         vertices = mesh.coordinates.dat.data_ro
-        cells = mesh.coordinates.cell_node_map().values
+        cells = mesh.coordinates.function_space().cell_node_list
         vector_field_values = firedrake.Function(
             vector_function_space).interpolate(vector_field).dat.data_ro.reshape(-1, 2)
 
