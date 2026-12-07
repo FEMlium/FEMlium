@@ -11,12 +11,14 @@ jobs:
   # If main becomes incompatible with the latest version on PyPI then temporarily
   # comment out this test, and restore it on the next PyPI release.
 
-  test_main_branch_against_latest_release_from_pypi:
-    uses: FEMlium/FEMlium/.github/workflows/ci.yml@main
-    with:
-      ref: main
-      index: PyPI
-      combine_coverage: false
+  # Disabled since c1a7c, because firedrake main branch (future 2027.* release) has
+  # backward incompatible changes related to the introduction of pyop3
+  # test_main_branch_against_latest_release_from_pypi:
+  #   uses: FEMlium/FEMlium/.github/workflows/ci.yml@main
+  #   with:
+  #     ref: main
+  #     index: PyPI
+  #     combine_coverage: false
 
   # Test released versions on github or PyPI against the workflow on the corresponding git tag.
 
@@ -59,24 +61,24 @@ jobs:
       combine_coverage: false
 
   test_0_1_2_installing_from_github:
-    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post0
+    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post1
     with:
-      ref: v0.1.2.post0
+      ref: v0.1.2.post1
       combine_coverage: false
 
   test_0_1_2_installing_from_pypi_versioned:
-    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post0
+    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post1
     with:
-      ref: v0.1.2.post0
+      ref: v0.1.2.post1
       index: PyPI
       index_version: 0.1.2
       expected_index_version: 0.1.2
       combine_coverage: false
 
   test_0_1_2_installing_from_pypi_unversioned:
-    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post0
+    uses: FEMlium/FEMlium/.github/workflows/ci.yml@v0.1.2.post1
     with:
-      ref: v0.1.2.post0
+      ref: v0.1.2.post1
       index: PyPI
       expected_index_version: 0.1.2
       combine_coverage: false
