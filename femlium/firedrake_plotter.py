@@ -67,53 +67,75 @@ class FiredrakePlotter(BaseMeshPlotter, BaseSolutionPlotter):
         vertices = mesh.coordinates.dat.data_ro
         cells = mesh.coordinates.function_space().cell_node_list
 
-        unique_cell_markers = tuple(mesh.topology_dm.getLabelIdIS(
-            firedrake.cython.dmcommon.CELL_SETS_LABEL).indices.tolist())
-        unique_face_markers = tuple(mesh.topology_dm.getLabelIdIS(
-            firedrake.cython.dmcommon.FACE_SETS_LABEL).indices.tolist())
+        if hasattr(mesh, "exterior_facet_local_facet_indices"):  # firedrake with pyop3
+            # The closure of a triangle contains its three vertices, three faces and the cell itself.
+            cell_closure = mesh.cell_closure[:cells.shape[0]]
+            assert cell_closure.shape == (cells.shape[0], 7)
+            cell_markers = np.full((cells.shape[0], ), unmarked_cell_marker, dtype=np.int64)
+            face_markers = np.full(cells.shape, unmarked_face_marker, dtype=np.int64)
+            # Reorder the local faces from FInAT to FEMlium: (2, 0, 1).
+            for label, entities, markers in (
+                (firedrake.cython.dmcommon.CELL_SETS_LABEL, cell_closure[:, -1], cell_markers),
+                (firedrake.cython.dmcommon.FACE_SETS_LABEL, cell_closure[:, [5, 3, 4]], face_markers)
+            ):
+                if not mesh.topology_dm.hasLabel(label):  # pragma: no cover
+                    continue
+                unique_markers_is = mesh.topology_dm.getLabelIdIS(label)
+                if unique_markers_is is not None:
+                    for marker in unique_markers_is.indices.tolist():
+                        marker_is = mesh.topology_dm.getStratumIS(label, marker)
+                        if marker_is is not None:
+                            markers[np.isin(entities, marker_is.indices)] = marker
+            return BaseMeshPlotter.add_mesh_to(
+                self, geo_map, vertices, cells, cell_markers, face_markers, cell_colors, face_colors, face_weights)
+        else:  # firedrake with pyop2
+            unique_cell_markers = tuple(mesh.topology_dm.getLabelIdIS(
+                firedrake.cython.dmcommon.CELL_SETS_LABEL).indices.tolist())
+            unique_face_markers = tuple(mesh.topology_dm.getLabelIdIS(
+                firedrake.cython.dmcommon.FACE_SETS_LABEL).indices.tolist())
 
-        cell_markers = np.full((cells.shape[0], ), unmarked_cell_marker, dtype=np.int64)
-        for cm in unique_cell_markers:
-            cell_markers[mesh.cell_subset(cm).indices] = cm
+            cell_markers = np.full((cells.shape[0], ), unmarked_cell_marker, dtype=np.int64)
+            for cm in unique_cell_markers:
+                cell_markers[mesh.cell_subset(cm).indices] = cm
 
-        exterior_facet_size = mesh.exterior_facets.measure_set("exterior_facet", "everywhere").size
-        exterior_facet_markers = np.full((exterior_facet_size, ), unmarked_face_marker, dtype=np.int64)
-        interior_facet_size = mesh.interior_facets.measure_set("interior_facet", "everywhere").size
-        interior_facet_markers = np.full((interior_facet_size, ), unmarked_face_marker, dtype=np.int64)
-        for fm in unique_face_markers:
-            exterior_facet_markers[mesh.exterior_facets.measure_set("exterior_facet", fm).indices] = fm
-            interior_facet_markers[mesh.interior_facets.measure_set("interior_facet", fm).indices] = fm
+            exterior_facet_size = mesh.exterior_facets.measure_set("exterior_facet", "everywhere").size
+            exterior_facet_markers = np.full((exterior_facet_size, ), unmarked_face_marker, dtype=np.int64)
+            interior_facet_size = mesh.interior_facets.measure_set("interior_facet", "everywhere").size
+            interior_facet_markers = np.full((interior_facet_size, ), unmarked_face_marker, dtype=np.int64)
+            for fm in unique_face_markers:
+                exterior_facet_markers[mesh.exterior_facets.measure_set("exterior_facet", fm).indices] = fm
+                interior_facet_markers[mesh.interior_facets.measure_set("interior_facet", fm).indices] = fm
 
-        face_markers = np.full(cells.shape, unmarked_face_marker, dtype=np.int64)
-        # The local face to vertex connectivity in FInAT is
-        # 0: (1, 2), 1: (0, 2), 2: (0, 1)
-        # while in FEMlium we assume
-        # 0: (0, 1), 1: (1, 2), 2: (0, 2)
-        finat_to_femlium = {0: 1, 1: 2, 2: 0}
+            face_markers = np.full(cells.shape, unmarked_face_marker, dtype=np.int64)
+            # The local face to vertex connectivity in FInAT is
+            # 0: (1, 2), 1: (0, 2), 2: (0, 1)
+            # while in FEMlium we assume
+            # 0: (0, 1), 1: (1, 2), 2: (0, 2)
+            finat_to_femlium = {0: 1, 1: 2, 2: 0}
 
-        exterior_facet_to_cell_connectivity = mesh.exterior_facets.facet_cell_map.values.reshape(-1)
-        exterior_facet_reference_face_number = mesh.exterior_facets.local_facet_dat.data_ro.reshape(-1)
-        assert exterior_facet_to_cell_connectivity.shape == exterior_facet_reference_face_number.shape
-        assert len(exterior_facet_to_cell_connectivity.shape) == 1
-        for global_face_number in range(exterior_facet_to_cell_connectivity.shape[0]):
-            cell = exterior_facet_to_cell_connectivity[global_face_number]
-            femlium_face_number = finat_to_femlium[exterior_facet_reference_face_number[global_face_number]]
-            face_markers[cell, femlium_face_number] = exterior_facet_markers[global_face_number]
+            exterior_facet_to_cell_connectivity = mesh.exterior_facets.facet_cell_map.values.reshape(-1)
+            exterior_facet_reference_face_number = mesh.exterior_facets.local_facet_dat.data_ro.reshape(-1)
+            assert exterior_facet_to_cell_connectivity.shape == exterior_facet_reference_face_number.shape
+            assert len(exterior_facet_to_cell_connectivity.shape) == 1
+            for global_face_number in range(exterior_facet_to_cell_connectivity.shape[0]):
+                cell = exterior_facet_to_cell_connectivity[global_face_number]
+                femlium_face_number = finat_to_femlium[exterior_facet_reference_face_number[global_face_number]]
+                face_markers[cell, femlium_face_number] = exterior_facet_markers[global_face_number]
 
-        interior_facet_to_cell_connectivity = mesh.interior_facets.facet_cell_map.values
-        interior_facet_reference_face_number = mesh.interior_facets.local_facet_dat.data_ro
-        assert interior_facet_to_cell_connectivity.shape == interior_facet_reference_face_number.shape
-        assert len(interior_facet_to_cell_connectivity.shape) == 2
-        for global_face_number in range(interior_facet_to_cell_connectivity.shape[0]):
-            cells_ = interior_facet_to_cell_connectivity[global_face_number, :].tolist()
-            femlium_face_numbers = [
-                finat_to_femlium[finat_face_number]
-                for finat_face_number in interior_facet_reference_face_number[global_face_number]]
-            for (cell, femlium_face_number) in zip(cells_, femlium_face_numbers):
-                face_markers[cell, femlium_face_number] = interior_facet_markers[global_face_number]
+            interior_facet_to_cell_connectivity = mesh.interior_facets.facet_cell_map.values
+            interior_facet_reference_face_number = mesh.interior_facets.local_facet_dat.data_ro
+            assert interior_facet_to_cell_connectivity.shape == interior_facet_reference_face_number.shape
+            assert len(interior_facet_to_cell_connectivity.shape) == 2
+            for global_face_number in range(interior_facet_to_cell_connectivity.shape[0]):
+                cells_ = interior_facet_to_cell_connectivity[global_face_number, :].tolist()
+                femlium_face_numbers = [
+                    finat_to_femlium[finat_face_number]
+                    for finat_face_number in interior_facet_reference_face_number[global_face_number]]
+                for (cell, femlium_face_number) in zip(cells_, femlium_face_numbers):
+                    face_markers[cell, femlium_face_number] = interior_facet_markers[global_face_number]
 
-        return BaseMeshPlotter.add_mesh_to(
-            self, geo_map, vertices, cells, cell_markers, face_markers, cell_colors, face_colors, face_weights)
+            return BaseMeshPlotter.add_mesh_to(
+                self, geo_map, vertices, cells, cell_markers, face_markers, cell_colors, face_colors, face_weights)
 
     def add_scalar_field_to(
         self, geo_map: folium.Map, scalar_field: firedrake.Function, mode: str | None = None,
@@ -149,7 +171,8 @@ class FiredrakePlotter(BaseMeshPlotter, BaseSolutionPlotter):
         scalar_function_space = firedrake.FunctionSpace(mesh, "CG", 1)
         vertices = mesh.coordinates.dat.data_ro
         cells = mesh.coordinates.function_space().cell_node_list
-        scalar_field_values = firedrake.Function(scalar_function_space).interpolate(scalar_field).dat.data_ro
+        scalar_field_values = firedrake.Function(
+            scalar_function_space).interpolate(scalar_field).dat.data_ro.reshape(-1)
 
         return BaseSolutionPlotter.add_scalar_field_to(
             self, geo_map, vertices, cells, scalar_field_values, mode, levels, cmap, name)
