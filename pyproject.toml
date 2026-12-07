@@ -54,7 +54,7 @@ backend-dolfinx = [
     "viskex[backend-dolfinx]"
 ]
 backend-firedrake = [
-    "firedrake >= 2026.4.0",
+    "firedrake >= 2026.10.0",
     "viskex[backend-firedrake]"
 ]
 docs = [
